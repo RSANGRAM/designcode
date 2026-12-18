@@ -1,0 +1,480 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#000000">
+  <title>Crimson Particle Rose</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .title {
+      position: absolute;
+      z-index: 1;
+      top: clamp(18px, 4vh, 36px);
+      width: 100%;
+      padding: 0 16px;
+      color: #ff6a76;
+      font: 400 clamp(13px, 2vw, 18px)/1.4 Arial, sans-serif;
+      letter-spacing: clamp(3px, 0.8vw, 7px);
+      text-align: center;
+      text-shadow: 0 0 14px #ff1a2b, 0 0 32px #8e0010;
+      pointer-events: none;
+    }
+
+    .hint {
+      position: absolute;
+      z-index: 1;
+      right: 0;
+      bottom: max(16px, env(safe-area-inset-bottom));
+      left: 0;
+      color: rgb(255 255 255 / 45%);
+      font: 11px/1.5 Arial, sans-serif;
+      letter-spacing: 1.5px;
+      text-align: center;
+      pointer-events: none;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="title">CRIMSON ROSE</div>
+  <div class="hint">DRAG TO ORBIT · PINCH OR SCROLL TO ZOOM</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+
+    const camera = new THREE.PerspectiveCamera(
+      42,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      100
+    );
+    camera.position.set(0, 3.2, 10.8);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance'
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1;
+    document.body.appendChild(renderer.domElement);
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(
+      new UnrealBloomPass(
+        new THREE.Vector2(window.innerWidth, window.innerHeight),
+        0.68,
+        0.38,
+        0.52
+      )
+    );
+    composer.addPass(new OutputPass());
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.65, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.055;
+    controls.minDistance = 5.5;
+    controls.maxDistance = 19;
+    controls.maxPolarAngle = Math.PI * 0.82;
+    controls.update();
+
+    const rose = new THREE.Group();
+    scene.add(rose);
+    const flower = new THREE.Group();
+    rose.add(flower);
+    const animatedMaterials = [];
+    const crimson = new THREE.Color(0xff1a2b);
+    const neonGreen = new THREE.Color(0x22ff44);
+
+    function randomBetween(min, max) {
+      return min + Math.random() * (max - min);
+    }
+
+    function createParticleMaterial(color, opacity = 1) {
+      const material = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uPixelRatio: { value: renderer.getPixelRatio() },
+          uColor: { value: color.clone().multiplyScalar(1.35) },
+          uOpacity: { value: opacity }
+        },
+        vertexShader: `
+          uniform float uTime;
+          uniform float uPixelRatio;
+          attribute float aSize;
+          attribute float aPhase;
+          varying float vTwinkle;
+
+          void main() {
+            vTwinkle = 0.84 + 0.16 * sin(uTime * 1.5 + aPhase);
+            vec4 viewPosition = modelViewMatrix * vec4(position, 1.0);
+            gl_PointSize = aSize * uPixelRatio * (300.0 / max(1.0, -viewPosition.z));
+            gl_Position = projectionMatrix * viewPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying float vTwinkle;
+
+          void main() {
+            float radius = length(gl_PointCoord - vec2(0.5));
+            float core = exp(-radius * radius * 32.0);
+            float glow = exp(-radius * radius * 8.0);
+            float alpha = (core * 0.14 + glow * 0.055) * vTwinkle * uOpacity;
+            gl_FragColor = vec4(uColor, alpha);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        toneMapped: true
+      });
+
+      animatedMaterials.push(material);
+      return material;
+    }
+
+    function createPointCloud(positions, sizes, color, {
+      parent = rose,
+      opacity = 1
+    } = {}) {
+      const geometry = new THREE.BufferGeometry();
+      const phases = Array.from(
+        { length: sizes.length },
+        () => Math.random() * Math.PI * 2
+      );
+      geometry.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(positions, 3)
+      );
+      geometry.setAttribute(
+        'aSize',
+        new THREE.Float32BufferAttribute(sizes, 1)
+      );
+      geometry.setAttribute(
+        'aPhase',
+        new THREE.Float32BufferAttribute(phases, 1)
+      );
+
+      const cloud = new THREE.Points(
+        geometry,
+        createParticleMaterial(color, opacity)
+      );
+      parent.add(cloud);
+      return cloud;
+    }
+
+    function addParticle(positions, sizes, x, y, z, size) {
+      positions.push(x, y, z);
+      sizes.push(size);
+    }
+
+    function createPetalLayer({
+      count,
+      particlesPerPetal,
+      length,
+      width,
+      baseHeight,
+      rotation,
+      startRadius
+    }) {
+      const positions = [];
+      const sizes = [];
+
+      for (let petal = 0; petal < count; petal++) {
+        const angle = rotation + (petal / count) * Math.PI * 2;
+        const cosine = Math.cos(angle);
+        const sine = Math.sin(angle);
+
+        for (let i = 0; i < particlesPerPetal; i++) {
+          const u = Math.sqrt(Math.random());
+          const v = randomBetween(-1, 1);
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.78);
+          const halfWidth = width * taper;
+          const radius = startRadius + u * length;
+          const across = v * halfWidth;
+
+          const x = cosine * radius - sine * across;
+          const z = sine * radius + cosine * across;
+          const edgeCurl = Math.pow(Math.abs(v), 1.7) *
+            0.19 * Math.sin(Math.PI * u);
+          const y = baseHeight +
+            0.3 * Math.sin(Math.PI * u) +
+            0.32 * u * u +
+            edgeCurl +
+            randomBetween(-0.02, 0.02);
+
+          addParticle(
+            positions,
+            sizes,
+            x,
+            y,
+            z,
+            randomBetween(0.085, 0.15)
+          );
+        }
+      }
+
+      createPointCloud(positions, sizes, crimson, {
+        parent: flower,
+        opacity: 0.9
+      });
+    }
+
+    const petalLayers = [
+      { count: 10, particlesPerPetal: 780, length: 1.15, width: 0.46, baseHeight: 2.45, rotation: 0.02, startRadius: 0.03 },
+      { count: 9, particlesPerPetal: 700, length: 0.94, width: 0.39, baseHeight: 2.56, rotation: 0.2, startRadius: 0.02 },
+      { count: 8, particlesPerPetal: 620, length: 0.72, width: 0.32, baseHeight: 2.66, rotation: 0.38, startRadius: 0.01 },
+      { count: 7, particlesPerPetal: 520, length: 0.51, width: 0.25, baseHeight: 2.75, rotation: 0.12, startRadius: 0 },
+      { count: 6, particlesPerPetal: 430, length: 0.32, width: 0.17, baseHeight: 2.82, rotation: 0.46, startRadius: 0 }
+    ];
+    petalLayers.forEach(createPetalLayer);
+
+    const centerPositions = [];
+    const centerSizes = [];
+    for (let i = 0; i < 900; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const radius = Math.sqrt(Math.random()) * 0.2;
+      addParticle(
+        centerPositions,
+        centerSizes,
+        radius * Math.cos(angle),
+        2.96 + randomBetween(-0.08, 0.08),
+        radius * Math.sin(angle),
+        randomBetween(0.09, 0.16)
+      );
+    }
+    createPointCloud(centerPositions, centerSizes, crimson, {
+      parent: flower,
+      opacity: 1.1
+    });
+
+    function createStem() {
+      const positions = [];
+      const sizes = [];
+
+      for (let i = 0; i < 3000; i++) {
+        const t = Math.random();
+        const angle = Math.random() * Math.PI * 2;
+        const radius = randomBetween(0.018, 0.058);
+        const centerX = 0.035 * Math.sin(t * Math.PI * 1.3);
+        addParticle(
+          positions,
+          sizes,
+          centerX + Math.cos(angle) * radius,
+          -2.05 + t * 4.82,
+          Math.sin(angle) * radius,
+          randomBetween(0.075, 0.12)
+        );
+      }
+
+      createPointCloud(positions, sizes, neonGreen, { opacity: 0.9 });
+    }
+    createStem();
+
+    function createSepals() {
+      const positions = [];
+      const sizes = [];
+      const count = 5;
+
+      for (let sepal = 0; sepal < count; sepal++) {
+        const angle = (sepal / count) * Math.PI * 2 + 0.16;
+        const cosine = Math.cos(angle);
+        const sine = Math.sin(angle);
+
+        for (let i = 0; i < 720; i++) {
+          const u = Math.random();
+          const v = randomBetween(-1, 1);
+          const halfWidth = 0.19 * Math.pow(Math.sin(Math.PI * u), 0.8);
+          const radius = 0.06 + u * 0.82;
+          const across = v * halfWidth;
+          const x = cosine * radius - sine * across;
+          const z = sine * radius + cosine * across;
+          const y = 2.55 - 0.2 * u + 0.12 * Math.sin(Math.PI * u) +
+            0.05 * Math.abs(v);
+          addParticle(
+            positions,
+            sizes,
+            x,
+            y,
+            z,
+            randomBetween(0.075, 0.12)
+          );
+        }
+      }
+
+      createPointCloud(positions, sizes, neonGreen, {
+        parent: flower,
+        opacity: 0.88
+      });
+    }
+    createSepals();
+
+    function createLeaf(side, anchorY, length, tilt) {
+      const positions = [];
+      const sizes = [];
+      const directionX = side * Math.cos(tilt);
+      const directionY = Math.sin(tilt);
+      const perpendicularX = -Math.sin(tilt);
+      const perpendicularY = side * Math.cos(tilt);
+      const leafWidth = 0.34;
+
+      for (let i = 0; i < 1500; i++) {
+        const u = Math.random();
+        const v = randomBetween(-1, 1);
+        const serration = 0.88 + 0.12 * Math.cos(u * Math.PI * 28);
+        const halfWidth = leafWidth *
+          Math.pow(Math.sin(Math.PI * u), 0.76) *
+          serration;
+        const along = u * length;
+        const across = v * halfWidth;
+        const x = side * 0.055 + directionX * along +
+          perpendicularX * across;
+        const y = anchorY + directionY * along +
+          perpendicularY * across;
+        const z = 0.08 + 0.07 * Math.sin(Math.PI * u) * (1 - v * v);
+        addParticle(
+          positions,
+          sizes,
+          x,
+          y,
+          z,
+          randomBetween(0.075, 0.12)
+        );
+      }
+
+      const veinPositions = [];
+      const veinSizes = [];
+      for (let i = 0; i <= 100; i++) {
+        const u = i / 100;
+        const along = u * length;
+        addParticle(
+          veinPositions,
+          veinSizes,
+          side * 0.055 + directionX * along,
+          anchorY + directionY * along,
+          0.1,
+          0.085
+        );
+      }
+
+      createPointCloud(positions, sizes, neonGreen, {
+        parent: leaves,
+        opacity: 0.92
+      });
+      createPointCloud(veinPositions, veinSizes, neonGreen, {
+        parent: leaves,
+        opacity: 1.1
+      });
+    }
+
+    const leaves = new THREE.Group();
+    rose.add(leaves);
+    createLeaf(-1, -0.75, 1.38, 0.32);
+    createLeaf(1, -0.05, 1.22, 0.28);
+
+    function createAmbientDust() {
+      const positions = [];
+      const sizes = [];
+
+      for (let i = 0; i < 520; i++) {
+        addParticle(
+          positions,
+          sizes,
+          randomBetween(-3.2, 3.2),
+          randomBetween(-2.4, 4.2),
+          randomBetween(-2.6, 2.6),
+          randomBetween(0.025, 0.065)
+        );
+      }
+
+      const dust = createPointCloud(positions, sizes, new THREE.Color(0xffa4aa), {
+        parent: scene,
+        opacity: 0.28
+      });
+      dust.userData.floatOffset = Math.random() * Math.PI * 2;
+      return dust;
+    }
+
+    const dust = createAmbientDust();
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const time = clock.getElapsedTime();
+      const breathing = Math.sin(time * 0.8);
+
+      rose.rotation.y = time * 0.12;
+      rose.rotation.z = Math.sin(time * 0.55) * 0.018;
+      rose.position.y = breathing * 0.045;
+      flower.scale.setScalar(1 + breathing * 0.012);
+      leaves.rotation.z = Math.sin(time * 0.7 + 0.5) * 0.025;
+      dust.position.y = Math.sin(time * 0.18 + dust.userData.floatOffset) * 0.12;
+      dust.rotation.y = time * 0.012;
+
+      animatedMaterials.forEach((material) => {
+        material.uniforms.uTime.value = time;
+      });
+
+      controls.update();
+      composer.render();
+    }
+
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setSize(window.innerWidth, window.innerHeight);
+      animatedMaterials.forEach((material) => {
+        material.uniforms.uPixelRatio.value = renderer.getPixelRatio();
+      });
+    });
+  </script>
+</body>
+</html>
